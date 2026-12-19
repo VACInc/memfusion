@@ -119,7 +119,14 @@ export type MemoryStoreRequest = {
 };
 
 export type MemoryStoreResult =
-  | { status: "stored"; reference: MemoryReference }
+  | {
+      status: "stored";
+      reference: MemoryReference;
+      /** All stored backend references when multiple writable backends succeeded. */
+      references?: MemoryReference[];
+      /** Per-backend failures when some backends stored and others rejected/failed. */
+      warnings?: string[];
+    }
   | { status: "rejected"; reason: string };
 
 export type MemoryProviderHandle = {

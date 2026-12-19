@@ -188,7 +188,15 @@ test("store keeps the first success even after a rejection and collects every fa
   const yes2 = fakeBackend("yes2", [], { capabilities: { store: true } });
   yes2.store = async () => ({ status: "stored", reference: { providerId: "yes2", id: "9" } });
   const result = await owner([as("no", no), as("yes", yes), as("yes2", yes2)]).store!({ text: "t" });
-  assert.deepEqual(result, { status: "stored", reference: { providerId: "memfusion", id: '["yes","1"]' } });
+  assert.deepEqual(result, {
+    status: "stored",
+    reference: { providerId: "memfusion", id: '["yes","1"]' },
+    references: [
+      { providerId: "memfusion", id: '["yes","1"]' },
+      { providerId: "memfusion", id: '["yes2","9"]' },
+    ],
+    warnings: ["no: full"],
+  });
   const boom = fakeBackend("boom", [], { capabilities: { store: true } });
   boom.store = async () => {
     throw new Error("disk");

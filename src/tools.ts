@@ -260,7 +260,13 @@ export function createMemoryTools(
           if (providerStores) {
             const result = await provider.store!(request);
             if (result.status === "stored") {
-              stored.push({ store: backendOf(result.reference) ?? "backend", ref: encodeToolRef(result.reference) });
+              const refs = result.references?.length ? result.references : [result.reference];
+              for (const ref of refs) {
+                stored.push({ store: backendOf(ref) ?? "backend", ref: encodeToolRef(ref) });
+              }
+              if (result.warnings?.length) {
+                errors.push(...result.warnings);
+              }
             } else {
               errors.push(result.reason);
             }

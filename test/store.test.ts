@@ -33,16 +33,32 @@ test("store targets: auto prefers writable backends, else the workspace", () => 
   assert.deepEqual(resolveStoreTargets(["a"], [a]), { backends: [a], workspace: false });
 });
 
-test("fused store writes to every target and returns an owner reference", async () => {
+test("fused store writes to every target, returns all stored refs, and surfaces partial failures", async () => {
   const a = writableBackend("a");
   const b = writableBackend("b", "throw");
-  const provider = createFusionHandle({ ownerId: "memfusion", backends: [a.backend, b.backend, readOnly("core")] });
+  const c = writableBackend("c");
+  const provider = createFusionHandle({ ownerId: "memfusion", backends: [a.backend, b.backend, c.backend, readOnly("core")] });
   assert.equal(provider.capabilities.store, true);
   const result = await provider.store!({ text: "likes tea", origin: "tool" });
   assert.equal(result.status, "stored");
   assert.equal(result.status === "stored" && result.reference.providerId, "memfusion");
+  if (result.status === "stored") {
+    assert.equal(result.references?.length, 2);
+    assert.deepEqual(result.warnings, ["b: disk full"]);
+  }
   assert.equal(a.seen.length, 1);
   assert.equal(b.seen.length, 1);
+  assert.equal(c.seen.length, 1);
+
+  // memory_store tool returns every stored backend and surfaces partial-store warnings
+  const tools = createMemoryTools(
+    { agentId: "tars", sessionKey: "agent:tars:main" },
+    opener([a.backend, b.backend, c.backend]),
+  )!;
+  const out = parse(await tools.find((t) => t.name === "memory_store")!.execute("1", { text: "dual write" }));
+  assert.equal(out.status, "stored");
+  assert.deepEqual(out.stored.map((s: { store: string }) => s.store), ["a", "c"]);
+  assert.deepEqual(out.warnings, ["b: disk full"]);
 });
 
 test("fused store reports every rejection when nothing stored", async () => {

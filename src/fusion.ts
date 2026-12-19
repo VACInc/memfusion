@@ -14,6 +14,7 @@ import type {
   MemoryProviderOpenParams,
   MemoryProviderOpenResult,
   MemoryProviderRuntime,
+  MemoryReference,
   MemorySearchHit,
   MemorySearchPage,
   MemorySearchRequest,
@@ -316,18 +317,26 @@ export function createFusionHandle(params: {
               ),
             );
             const reasons: string[] = [];
-            let stored: MemoryStoreResult | undefined;
+            const references: MemoryReference[] = [];
             settled.forEach((outcome, index) => {
               const { backendId } = storeTargets[index]!;
               if (outcome.status === "rejected") {
                 reasons.push(`${backendId}: ${describe(outcome.reason)}`);
               } else if (outcome.value.status === "rejected") {
                 reasons.push(`${backendId}: ${outcome.value.reason}`);
-              } else if (!stored) {
-                stored = { status: "stored", reference: toOwnerReference(ownerId, outcome.value.reference) };
+              } else {
+                references.push(toOwnerReference(ownerId, outcome.value.reference));
               }
             });
-            return stored ?? { status: "rejected", reason: reasons.join("; ") || "no store targets" };
+            if (references.length > 0) {
+              return {
+                status: "stored",
+                reference: references[0]!,
+                ...(references.length > 1 ? { references } : {}),
+                ...(reasons.length > 0 ? { warnings: reasons } : {}),
+              };
+            }
+            return { status: "rejected", reason: reasons.join("; ") || "no store targets" };
           },
         }
       : {}),
