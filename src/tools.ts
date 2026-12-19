@@ -6,6 +6,7 @@ import type {
   MemoryReference,
 } from "./types.js";
 import { WORKSPACE_TARGET } from "./types.js";
+import { buildStoreToolSpec, detectConfiguredStoreFields, validateStoreRequest } from "./store-schema.js";
 import { appendWorkspaceMemory } from "./workspace.js";
 
 export const OWNER_ID = "memfusion";
@@ -129,6 +130,10 @@ function readTimeZone(cfg: unknown): string | undefined {
   return typeof zone === "string" && zone ? zone : undefined;
 }
 
+function optionalTrimmed(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
 export function createMemoryTools(
   ctx: ToolContext,
   openProvider: OpenProvider,
@@ -136,6 +141,8 @@ export function createMemoryTools(
 ): MemoryTool[] | null {
   // Without a session the tool would have to borrow host authority; fail closed instead.
   if (!ctx.agentId || !ctx.sessionKey) return null;
+  const cfg = ctx.getRuntimeConfig?.() ?? ctx.runtimeConfig ?? ctx.config;
+  const storeSpec = buildStoreToolSpec(detectConfiguredStoreFields(cfg, config.store));
   return [
     {
       name: "memory_search",
@@ -217,29 +224,37 @@ export function createMemoryTools(
     {
       name: "memory_store",
       label: "Memory Store",
-      description:
-        "Save a durable memory (Memory Fusion). Routed to the configured memory stores; use it for facts, decisions and preferences worth recalling later.",
-      parameters: {
-        type: "object",
-        properties: {
-          text: { type: "string", description: "The memory to keep, self-contained." },
-          title: { type: "string", description: "Optional short heading." },
-          tags: { type: "array", items: { type: "string" } },
-        },
-        required: ["text"],
-        additionalProperties: false,
-      },
+      description: storeSpec.description,
+      parameters: storeSpec.parameters,
       async execute(_id, params, signal) {
         const text = typeof params.text === "string" ? params.text.trim() : "";
         if (!text) return jsonResult({ error: "text is required" });
-        const title = typeof params.title === "string" && params.title.trim() ? params.title.trim() : undefined;
+        const title = optionalTrimmed(params.title);
         const tags = Array.isArray(params.tags) ? params.tags.filter((tag): tag is string => typeof tag === "string") : undefined;
+        const excerpt = optionalTrimmed(params.excerpt);
+        const kind = optionalTrimmed(params.kind);
+        const subject = optionalTrimmed(params.subject);
+        const attribution = optionalTrimmed(params.attribution);
         const value = await withProvider(ctx, openProvider, signal, async (provider) => {
+          const request = {
+            text,
+            ...(title ? { title } : {}),
+            ...(tags?.length ? { tags } : {}),
+            ...(excerpt ? { excerpt } : {}),
+            ...(kind ? { kind } : {}),
+            ...(subject ? { subject } : {}),
+            ...(attribution ? { attribution } : {}),
+            origin: "tool" as const,
+          };
+          const fieldErrors = validateStoreRequest(request, provider.capabilities.storeFields);
+          if (fieldErrors.length > 0) {
+            return { status: "rejected", reason: fieldErrors.join("; ") };
+          }
           const stored: { store: string; ref?: string }[] = [];
           const errors: string[] = [];
           const providerStores = provider.capabilities.store === true && typeof provider.store === "function";
           if (providerStores) {
-            const result = await provider.store!({ text, ...(title ? { title } : {}), ...(tags?.length ? { tags } : {}), origin: "tool" });
+            const result = await provider.store!(request);
             if (result.status === "stored") {
               stored.push({ store: backendOf(result.reference) ?? "backend", ref: encodeToolRef(result.reference) });
             } else {
@@ -252,13 +267,13 @@ export function createMemoryTools(
             } else if (!ctx.workspaceDir) {
               errors.push("no agent workspace is available for memory files");
             } else {
-              const cfg = ctx.getRuntimeConfig?.() ?? ctx.runtimeConfig ?? ctx.config;
+              const runtimeCfg = ctx.getRuntimeConfig?.() ?? ctx.runtimeConfig ?? ctx.config;
               const file = await appendWorkspaceMemory({
                 workspaceDir: ctx.workspaceDir,
                 text,
                 ...(title ? { title } : {}),
                 ...(tags?.length ? { tags } : {}),
-                timeZone: readTimeZone(cfg),
+                timeZone: readTimeZone(runtimeCfg),
               });
               stored.push({ store: WORKSPACE_TARGET, ref: file });
             }

@@ -1,12 +1,21 @@
+import { createAutoRecallHandler, type AutoRecallContext, type AutoRecallEvent } from "./src/auto-recall.js";
 import { buildPromptSection, resolveFlushPlan, TOOL_NAMES } from "./src/capability.js";
 import { openFusion } from "./src/fusion.js";
 import { createMemoryTools, OWNER_ID, type OpenProvider, type ToolContext } from "./src/tools.js";
 import { listWikiCorpora, wikiBackends } from "./src/wiki.js";
 import type { MemfusionConfig, MemoryProviderOpenParams } from "./src/types.js";
 
+export { createAutoRecallHandler, formatAutoRecallBlock } from "./src/auto-recall.js";
 export { createFusionHandle, fuseCapabilities, openFusion } from "./src/fusion.js";
 export { fuseRankedLists } from "./src/rank.js";
 export { fromOwnerReference, toOwnerReference } from "./src/references.js";
+export { rerankHits } from "./src/rerank.js";
+export {
+  buildStoreToolSpec,
+  detectConfiguredStoreFields,
+  fuseStoreFields,
+  validateStoreRequest,
+} from "./src/store-schema.js";
 
 /** The parts of the OpenClaw plugin API this plugin uses. */
 type MemfusionPluginApi = {
@@ -22,6 +31,11 @@ type MemfusionPluginApi = {
   registerTool(
     tool: { contextVersion: 2; create(ctx: ToolContext): unknown },
     options: { name: string },
+  ): void;
+  on?(
+    event: "before_prompt_build",
+    handler: (event: AutoRecallEvent, ctx: AutoRecallContext) => Promise<{ prependContext: string } | undefined>,
+    options?: { timeoutMs?: number },
   ): void;
 };
 
@@ -52,6 +66,11 @@ export function registerMemfusion(api: MemfusionPluginApi, openProvider: () => P
       },
       { name },
     );
+  }
+  if (config.autoRecall?.enabled === true && typeof api.on === "function") {
+    api.on("before_prompt_build", createAutoRecallHandler(opener, config), {
+      timeoutMs: (config.autoRecall.timeoutMs ?? 1_500) + 500,
+    });
   }
 }
 

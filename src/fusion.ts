@@ -1,5 +1,7 @@
 import { fuseRankedLists, type RankedList } from "./rank.js";
 import { fromOwnerReference, toOwnerCitations, toOwnerReference } from "./references.js";
+import { rerankHits, type FetchLike } from "./rerank.js";
+import { fuseStoreFields, validateStoreRequest } from "./store-schema.js";
 import type {
   MemfusionConfig,
   MemoryCandidateKind,
@@ -108,6 +110,7 @@ export function createFusionHandle(params: {
   backends: OpenBackend[];
   openFailures?: BackendFailure[];
   config?: MemfusionConfig;
+  fetchImpl?: FetchLike;
 }): MemoryProviderHandle {
   const { ownerId, backends } = params;
   const openFailures = params.openFailures ?? [];
@@ -115,9 +118,15 @@ export function createFusionHandle(params: {
   const timeoutMs = config.timeoutMs && config.timeoutMs > 0 ? config.timeoutMs : DEFAULT_TIMEOUT_MS;
   const byProviderId = new Map(backends.map((backend) => [backend.providerId, backend]));
   const storeTargets = resolveStoreTargets(config.store, backends).backends;
+  const fusedStoreFields = fuseStoreFields(
+    storeTargets
+      .filter(({ handle }) => Boolean(handle.capabilities.storeFields?.length))
+      .map(({ backendId, handle }) => ({ backendId, fields: handle.capabilities.storeFields! })),
+  );
   const capabilities: MemoryProviderCapabilities = {
     ...fuseCapabilities(backends),
     ...(storeTargets.length > 0 ? { store: true } : {}),
+    ...(storeTargets.length > 0 && fusedStoreFields.length > 0 ? { storeFields: fusedStoreFields } : {}),
   };
   let closed = false;
 
@@ -136,6 +145,7 @@ export function createFusionHandle(params: {
     call: (backend: OpenBackend) => Promise<MemorySearchPage>,
     maxResults: number | undefined,
     label: string,
+    rerankQuery?: string,
   ): Promise<MemorySearchPage> {
     const settled = await Promise.allSettled(
       targets.map((backend) => withDeadline(call(backend), timeoutMs, `${backend.backendId} ${label}`)),
@@ -160,10 +170,16 @@ export function createFusionHandle(params: {
       });
     });
     const fused = fuseRankedLists(lists, { k: config.rrfK, weights: config.weights });
-    const limited = maxResults !== undefined && maxResults > 0 ? fused.slice(0, maxResults) : fused;
+    let mergedHits = fused.map(({ hit }) => hit);
+    if (rerankQuery && config.rerank && mergedHits.length > 0) {
+      const reranked = await rerankHits(rerankQuery, mergedHits, config.rerank, params.fetchImpl);
+      mergedHits = reranked.hits;
+      if (reranked.warning) warnings.push(reranked.warning);
+    }
+    const limited = maxResults !== undefined && maxResults > 0 ? mergedHits.slice(0, maxResults) : mergedHits;
     const warning = joinWarnings([summarizeFailures(failures), ...warnings]);
     return {
-      hits: limited.map(({ hit }) => hit),
+      hits: limited,
       coverage: partial ? "partial" : "complete",
       ...(warning ? { warning } : {}),
     };
@@ -190,6 +206,7 @@ export function createFusionHandle(params: {
           }),
         request.maxResults,
         "search",
+        request.query,
       );
     },
     async get(request: MemoryGetRequest): Promise<MemoryGetResult> {
@@ -252,6 +269,10 @@ export function createFusionHandle(params: {
       ? {
           async store(request: MemoryStoreRequest): Promise<MemoryStoreResult> {
             assertOpen();
+            const fieldErrors = validateStoreRequest(request, capabilities.storeFields);
+            if (fieldErrors.length > 0) {
+              return { status: "rejected", reason: fieldErrors.join("; ") };
+            }
             const settled = await Promise.allSettled(
               storeTargets.map(({ backendId, handle }) =>
                 withDeadline(handle.store!(request), timeoutMs, `${backendId} store`),

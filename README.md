@@ -6,7 +6,9 @@ Memory Fusion is an OpenClaw memory plugin that searches **every enabled memory 
 
 - Owns the memory slot (`plugins.slots.memory`) and asks OpenClaw for every other enabled memory plugin as a passive **backend**.
 - Includes the local Memory Wiki corpus in search and get when the host exposes its corpus registry and `memory-wiki` is enabled.
-- Searches all backends in parallel and merges them with reciprocal rank fusion, so stores with different score scales mix fairly.
+- Searches all backends in parallel and merges them with reciprocal rank fusion, with optional post-fusion cross-encoder reranking and score cutoffs.
+- Optional fused `autoRecall` hook on `before_prompt_build` with its own fast reranker profile (e.g. GTE for automatic turns, Qwen3-8B for manual `memory_search`).
+- Dynamically expands `memory_store`'s schema and description from connected writable backends' `storeFields` (for example requiring `excerpt` and `kind` when Knowledge is active) and validates required fields up front.
 - Merges identical results from several stores into one.
 - Keeps working when a store fails or is slow: the other stores still answer, and the result says which one was missing.
 - Gives agents `memory_search`, `memory_get` and `memory_store`; every result names the store it came from.
@@ -65,6 +67,8 @@ All optional, under `plugins.entries.memfusion.config`:
 | `weights` | `{}` | Rank weight per backend plugin id, default `1`. `0` drops a backend from results. |
 | `timeoutMs` | `15000` | Deadline per backend for search, get, store and candidate calls. A slow backend is reported and skipped. |
 | `store` | `"auto"` | Where new memories go. `"auto"`: every backend that accepts writes, or the workspace memory files when none does. `"all"`: every writable backend plus the workspace files. Or a list of backend plugin ids and/or `"workspace"`. |
+| `rerank` | off | Optional post-fusion `/rerank` cross-encoder (`endpoint`, `model`, optional `apiKey`, `timeoutMs`, `minScore`, `maxDocs`, `maxDocChars`). Fails open with a warning if unavailable. |
+| `autoRecall` | off | Optional `before_prompt_build` fused recall (`enabled`, `minLength`, `maxItems`, `maxChars`, `perItemMaxChars`, `timeoutMs`, `minScore`, optional dedicated `rerank` override). |
 
 ## Saving memories
 

@@ -79,6 +79,21 @@ export type MemoryCandidateRequest = {
   activeProjectKeys?: readonly string[];
 };
 
+export type MemoryStoreFieldName =
+  | "title"
+  | "tags"
+  | "excerpt"
+  | "kind"
+  | "subject"
+  | "attribution";
+
+export type MemoryStoreFieldRequirement = {
+  field: MemoryStoreFieldName;
+  required?: boolean;
+  description?: string;
+  values?: readonly string[];
+};
+
 export type MemoryProviderCapabilities = {
   sources: readonly MemorySource[];
   pagination: boolean;
@@ -86,6 +101,8 @@ export type MemoryProviderCapabilities = {
   projectFilter: boolean;
   /** The provider accepts new entries through store(). */
   store?: boolean;
+  /** Extra fields writable backends require or accept on store(). */
+  storeFields?: readonly MemoryStoreFieldRequirement[];
 };
 
 export type MemoryStoreRequest = {
@@ -93,6 +110,10 @@ export type MemoryStoreRequest = {
   title?: string;
   tags?: readonly string[];
   origin?: "tool" | "flush" | "capture";
+  excerpt?: string;
+  kind?: string;
+  subject?: string;
+  attribution?: string;
 };
 
 export type MemoryStoreResult =
@@ -153,6 +174,29 @@ export type MemoryProviderOpenResult = {
   error?: string;
 };
 
+/** Optional post-fusion cross-encoder reranker (/rerank endpoint). */
+export type RerankConfig = {
+  endpoint: string;
+  model: string;
+  apiKey?: string;
+  timeoutMs?: number;
+  minScore?: number;
+  maxDocs?: number;
+  maxDocChars?: number;
+};
+
+/** Optional fused automatic recall hook on before_prompt_build. */
+export type AutoRecallConfig = {
+  enabled?: boolean;
+  minLength?: number;
+  maxItems?: number;
+  maxChars?: number;
+  perItemMaxChars?: number;
+  timeoutMs?: number;
+  minScore?: number;
+  rerank?: RerankConfig;
+};
+
 /** Plugin config, validated by the manifest schema. */
 export type MemfusionConfig = {
   /** Reciprocal-rank-fusion constant; larger values flatten rank differences. */
@@ -167,6 +211,10 @@ export type MemfusionConfig = {
    * A list names backend plugin ids and/or "workspace".
    */
   store?: "auto" | "all" | string[];
+  /** Optional post-fusion cross-encoder reranker applied after RRF merging. */
+  rerank?: RerankConfig;
+  /** Optional automatic recall hook injecting fused results on before_prompt_build. */
+  autoRecall?: AutoRecallConfig;
 };
 
 /** The workspace memory files (memory/YYYY-MM-DD.md) that memory-core indexes. */

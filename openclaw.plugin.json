@@ -1,8 +1,8 @@
 {
   "id": "memfusion",
   "name": "Memory Fusion",
-  "description": "Owns the memory slot and searches every enabled OpenClaw memory plugin at once, merging results by rank.",
-  "version": "0.2.0",
+  "description": "Owns the memory slot and searches every enabled OpenClaw memory plugin at once, merging results by rank with optional post-fusion reranking and auto-recall.",
+  "version": "0.3.0",
   "kind": "memory",
   "memoryBackends": true,
   "contracts": {
@@ -10,6 +10,9 @@
       "memory_search",
       "memory_get",
       "memory_store"
+    ],
+    "conversationAccess": [
+      "read"
     ]
   },
   "configSchema": {
@@ -53,6 +56,112 @@
             "minItems": 1
           }
         ]
+      },
+      "rerank": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "endpoint",
+          "model"
+        ],
+        "description": "Optional post-fusion cross-encoder reranker (/rerank endpoint) applied after RRF merging.",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "minLength": 1
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1
+          },
+          "apiKey": {
+            "type": "string"
+          },
+          "timeoutMs": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "minScore": {
+            "type": "number"
+          },
+          "maxDocs": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "maxDocChars": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "autoRecall": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Optional fused automatic recall on before_prompt_build.",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "minLength": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "maxItems": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "maxChars": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "perItemMaxChars": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "timeoutMs": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "minScore": {
+            "type": "number"
+          },
+          "rerank": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "endpoint",
+              "model"
+            ],
+            "properties": {
+              "endpoint": {
+                "type": "string",
+                "minLength": 1
+              },
+              "model": {
+                "type": "string",
+                "minLength": 1
+              },
+              "apiKey": {
+                "type": "string"
+              },
+              "timeoutMs": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "minScore": {
+                "type": "number"
+              },
+              "maxDocs": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "maxDocChars": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        }
       }
     }
   }
