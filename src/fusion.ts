@@ -13,6 +13,7 @@ import type {
   MemoryProviderHandle,
   MemoryProviderOpenParams,
   MemoryProviderOpenResult,
+  MemoryProviderRuntime,
   MemorySearchHit,
   MemorySearchPage,
   MemorySearchRequest,
@@ -23,6 +24,39 @@ import type {
 import { WORKSPACE_TARGET } from "./types.js";
 
 export const DEFAULT_TIMEOUT_MS = 15_000;
+
+/**
+ * Shared process-wide map allowing a companion plugin that already owns a live
+ * memory provider runtime (single worker/DB) to serve a passive backend id
+ * without spawning a second worker against the same database.
+ */
+export const BACKEND_RUNTIME_OVERRIDES_SYMBOL = Symbol.for("openclaw.memfusion.backendRuntimeOverrides");
+
+function backendRuntimeOverridesMap(): Map<string, MemoryProviderRuntime> {
+  const host = globalThis as Record<symbol, unknown>;
+  const existing = host[BACKEND_RUNTIME_OVERRIDES_SYMBOL];
+  if (existing instanceof Map) return existing as Map<string, MemoryProviderRuntime>;
+  const created = new Map<string, MemoryProviderRuntime>();
+  host[BACKEND_RUNTIME_OVERRIDES_SYMBOL] = created;
+  return created;
+}
+
+/**
+ * Registers an in-process providerRuntime override for `backendId` and returns
+ * an unregister callback that removes only this registration.
+ */
+export function registerBackendRuntimeOverride(
+  backendId: string,
+  runtime: MemoryProviderRuntime,
+): () => void {
+  const map = backendRuntimeOverridesMap();
+  map.set(backendId, runtime);
+  return () => {
+    if (map.get(backendId) === runtime) {
+      map.delete(backendId);
+    }
+  };
+}
 
 /** One opened backend lease, keyed by the provider id its references carry. */
 export type OpenBackend = {
@@ -195,18 +229,21 @@ export function createFusionHandle(params: {
       );
       // Pagination is not offered, so a cursor never reaches a backend.
       const { cursor: _cursor, ...forward } = request;
+      const skipFusionRerank = request.skipRerank === true;
+      const forwardSkipRerank = skipFusionRerank || Boolean(config.rerank);
       return await fanOut(
         targets,
         ({ handle }) =>
           handle.search({
             ...forward,
+            ...(forwardSkipRerank ? { skipRerank: true } : {}),
             ...(wanted
               ? { sources: wanted.filter((source) => handle.capabilities.sources.includes(source)) }
               : {}),
           }),
         request.maxResults,
         "search",
-        request.query,
+        skipFusionRerank ? undefined : request.query,
       );
     },
     async get(request: MemoryGetRequest): Promise<MemoryGetResult> {
@@ -322,7 +359,25 @@ export async function openFusion(
     };
   }
   const listed = access?.list() ?? [];
-  const settled = access ? await Promise.allSettled(listed.map(({ id }) => access.open(id))) : [];
+  const overrides = backendRuntimeOverridesMap();
+  const openBackendParams: Omit<MemoryProviderOpenParams, "backends"> = {
+    cfg: params.cfg,
+    agentId: params.agentId,
+    context: params.context,
+    ...(params.purpose ? { purpose: params.purpose } : {}),
+  };
+  const settled = access
+    ? await Promise.allSettled(
+        listed.map(async ({ id }) => {
+          const override = overrides.get(id);
+          if (override) {
+            const result = await override.open(openBackendParams);
+            return { ...result, providerId: id };
+          }
+          return await access.open(id);
+        }),
+      )
+    : [];
   const opened: OpenBackend[] = [...supplements];
   const failures: BackendFailure[] = [];
   settled.forEach((outcome, index) => {

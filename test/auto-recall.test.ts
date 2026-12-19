@@ -51,14 +51,14 @@ test("formatAutoRecallBlock bounds items, per-item chars, total chars, and backe
 
 test("createAutoRecallHandler passes caller context, closes lease, enforces minScore/rerank, and fails open", async () => {
   let capturedOpen: MemoryProviderOpenParams | undefined;
-  let capturedQuery: { query: string; maxResults?: number } | undefined;
+  let capturedQuery: { query: string; maxResults?: number; skipRerank?: boolean } | undefined;
   let closedCount = 0;
   let invChecks = 0;
   let audChecks = 0;
 
   const pro = fakeBackend("pro", [hit("pro", "p1", "Irrelevant noise", 0.3)], {
     search: async (req) => {
-      capturedQuery = { query: req.query, maxResults: req.maxResults };
+      capturedQuery = { query: req.query, maxResults: req.maxResults, skipRerank: req.skipRerank };
       return { hits: [hit("pro", "p1", "Irrelevant noise", 0.3)] };
     },
   });
@@ -147,7 +147,7 @@ test("createAutoRecallHandler passes caller context, closes lease, enforces minS
     audience: { kind: "owner-private" },
   });
   assert.throws(() => capturedOpen?.context.assertCurrent(), /completed/);
-  assert.deepEqual(capturedQuery, { query: "What medicine helps Gunner?", maxResults: 4 });
+  assert.deepEqual(capturedQuery, { query: "What medicine helps Gunner?", maxResults: 4, skipRerank: true });
   assert.ok(injected?.prependContext.includes("- [knowledge] Exact Gunner fact"));
   assert.ok(!injected?.prependContext.includes("Irrelevant noise"));
 
@@ -225,4 +225,72 @@ test("registerMemfusion hooks before_prompt_build only when autoRecall.enabled i
   assert.deepEqual(hooks, []);
   registerMemfusion(makeApi({ autoRecall: { enabled: true, timeoutMs: 1200 } }));
   assert.deepEqual(hooks, [{ event: "before_prompt_build", timeoutMs: 1700 }]);
+});
+
+test("autoRecall skips main fusion rerank and forwards skipRerank to backends while running only autoRecall.rerank", async () => {
+  const pro = fakeBackend("memory-lancedb-pro", [hit("memory-lancedb-pro", "1", "Lance hit", 0.5)]);
+  const kn = fakeBackend("knowledge", [hit("knowledge", "2", "Knowledge hit", 0.4)]);
+  const endpointsCalled: string[] = [];
+  const fetchImpl = async (url: string) => {
+    endpointsCalled.push(url);
+    return {
+      ok: true,
+      status: 200,
+      async json() {
+        return {
+          results: [
+            { index: 1, relevance_score: 0.9 },
+            { index: 0, relevance_score: 0.1 },
+          ],
+        };
+      },
+    };
+  };
+  const cfg = {
+    rerank: { endpoint: "http://main-rerank.test/rerank", model: "qwen-8b", timeoutMs: 15_000 },
+    autoRecall: {
+      enabled: true,
+      minLength: 10,
+      maxItems: 2,
+      timeoutMs: 1_000,
+      rerank: { endpoint: "http://fast-rerank.test/v1/rerank", model: "gte-fast", minScore: 0.35 },
+    },
+  };
+  const handle = createFusionHandle({
+    ownerId: "memfusion",
+    backends: [
+      { backendId: "memory-lancedb-pro", providerId: "memory-lancedb-pro", handle: pro },
+      { backendId: "knowledge", providerId: "knowledge", handle: kn },
+    ],
+    config: cfg,
+    fetchImpl,
+  });
+
+  // Auto-recall path: skips main rerank, forwards skipRerank: true to backends, calls ONLY fast rerank.
+  const handler = createAutoRecallHandler(
+    async () => ({ provider: handle, providerId: "memfusion" }),
+    cfg,
+    fetchImpl,
+  );
+  const block = await handler({ prompt: "Tell me about Knowledge hit" }, { agentId: "tars", sessionKey: "agent:tars:main" });
+  assert.ok(block?.prependContext.includes("Knowledge hit"));
+  assert.deepEqual(endpointsCalled, ["http://fast-rerank.test/v1/rerank"]);
+  assert.equal(pro.calls.search[0]?.skipRerank, true);
+  assert.equal(kn.calls.search[0]?.skipRerank, true);
+
+  // Manual search path: forwards skipRerank: true to backends when config.rerank is set, calls main rerank ONCE.
+  endpointsCalled.length = 0;
+  const freshHandle = createFusionHandle({
+    ownerId: "memfusion",
+    backends: [
+      { backendId: "memory-lancedb-pro", providerId: "memory-lancedb-pro", handle: pro },
+      { backendId: "knowledge", providerId: "knowledge", handle: kn },
+    ],
+    config: cfg,
+    fetchImpl,
+  });
+  await freshHandle.search({ query: "manual query", maxResults: 5 });
+  assert.deepEqual(endpointsCalled, ["http://main-rerank.test/rerank"]);
+  assert.equal(pro.calls.search[1]?.skipRerank, true);
+  await freshHandle.close();
 });

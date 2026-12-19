@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createFusionHandle, openFusion } from "../src/fusion.js";
+import { createFusionHandle, openFusion, registerBackendRuntimeOverride } from "../src/fusion.js";
 import type { ActiveMemoryProviderResult, MemoryProviderOpenParams } from "../src/types.js";
 import { fakeBackend, hit } from "./helpers.js";
 
@@ -175,4 +175,60 @@ test("close releases every backend once and blocks later calls", async () => {
   assert.equal(a.calls.closed, 1);
   assert.equal(b.calls.closed, 1);
   await assert.rejects(provider.search({ query: "q" }), /closed/);
+});
+
+test("in-process backend runtime override replaces host backend open without spawning duplicate backend", async () => {
+  const hostCore = fakeBackend("memory-core", [hit("memory-core", "1", "core fact")]);
+  const sharedKnowledge = fakeBackend("knowledge", [hit("knowledge", "k1", "shared knowledge fact")]);
+  let hostKnowledgeOpened = 0;
+  let sharedOpenParams: unknown;
+  const unregister = registerBackendRuntimeOverride("knowledge", {
+    async open(params) {
+      sharedOpenParams = params;
+      return { provider: sharedKnowledge };
+    },
+  });
+  try {
+    const { provider } = await openFusion("memfusion", {
+      cfg: { marker: "cfg" },
+      agentId: "tars",
+      purpose: "default",
+      context,
+      backends: {
+        list: () => [{ id: "memory-core" }, { id: "knowledge" }],
+        async open(id) {
+          if (id === "knowledge") {
+            hostKnowledgeOpened += 1;
+            throw new Error("duplicate knowledge worker must not be opened");
+          }
+          return { provider: hostCore, providerId: "memory-core" };
+        },
+      },
+    });
+    assert.ok(provider);
+    assert.equal(hostKnowledgeOpened, 0);
+    assert.deepEqual(sharedOpenParams, { cfg: { marker: "cfg" }, agentId: "tars", purpose: "default", context });
+    const page = await provider.search({ query: "fact" });
+    assert.deepEqual(page.hits.map((h) => h.excerpt).sort(), ["core fact", "shared knowledge fact"]);
+    await provider.close();
+    assert.equal(sharedKnowledge.calls.closed, 1);
+  } finally {
+    unregister();
+  }
+  // After unregister, falls back to host backend access.
+  let fallbackOpened = 0;
+  const { provider: afterUnregister } = await openFusion("memfusion", {
+    cfg: {},
+    agentId: "tars",
+    context,
+    backends: {
+      list: () => [{ id: "knowledge" }],
+      async open() {
+        fallbackOpened += 1;
+        return { provider: sharedKnowledge, providerId: "knowledge" };
+      },
+    },
+  });
+  assert.ok(afterUnregister);
+  assert.equal(fallbackOpened, 1);
 });

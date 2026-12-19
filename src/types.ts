@@ -48,6 +48,8 @@ export type MemorySearchRequest = {
   sources?: MemorySource[];
   lexicalOnly?: boolean;
   activeProjectKeys?: readonly string[];
+  /** Skip cross-encoder reranking inside this provider (used when caller reranks separately). */
+  skipRerank?: boolean;
 };
 
 export type MemoryGetRequest = { reference: MemoryReference; from?: number; lines?: number };
@@ -172,6 +174,10 @@ export type MemoryProviderOpenParams = {
 export type MemoryProviderOpenResult = {
   provider: MemoryProviderHandle | null;
   error?: string;
+};
+
+export type MemoryProviderRuntime = {
+  open(params: Omit<MemoryProviderOpenParams, "backends">): Promise<MemoryProviderOpenResult>;
 };
 
 /** Optional post-fusion cross-encoder reranker (/rerank endpoint). */

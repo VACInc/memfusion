@@ -6,7 +6,13 @@ import { listWikiCorpora, wikiBackends } from "./src/wiki.js";
 import type { MemfusionConfig, MemoryProviderOpenParams } from "./src/types.js";
 
 export { createAutoRecallHandler, formatAutoRecallBlock } from "./src/auto-recall.js";
-export { createFusionHandle, fuseCapabilities, openFusion } from "./src/fusion.js";
+export {
+  BACKEND_RUNTIME_OVERRIDES_SYMBOL,
+  createFusionHandle,
+  fuseCapabilities,
+  openFusion,
+  registerBackendRuntimeOverride,
+} from "./src/fusion.js";
 export { fuseRankedLists } from "./src/rank.js";
 export { fromOwnerReference, toOwnerReference } from "./src/references.js";
 export { rerankHits } from "./src/rerank.js";

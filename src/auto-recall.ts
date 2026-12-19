@@ -123,7 +123,7 @@ export function createAutoRecallHandler(
         if (!opened.provider) return undefined;
         if (opened.providerId && opened.providerId !== OWNER_ID) return undefined;
         const page = await withDeadline(
-          opened.provider.search({ query, maxResults: maxItems * 2 }),
+          opened.provider.search({ query, maxResults: maxItems * 2, skipRerank: true }),
           timeoutMs,
         );
         let hits = page.hits;
