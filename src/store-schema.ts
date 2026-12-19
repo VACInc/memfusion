@@ -42,8 +42,8 @@ const KNOWN_BACKEND_STORE_FIELDS: Record<string, readonly MemoryStoreFieldRequir
     {
       field: "kind",
       required: false,
-      description: "Memory category (fact, preference, decision, entity, other).",
-      values: ["fact", "preference", "decision", "entity", "other"],
+      description: "Memory category (fact, preference, decision, commitment, event, belief, entity, other).",
+      values: ["fact", "preference", "decision", "commitment", "event", "belief", "entity", "other"],
     },
   ],
 };

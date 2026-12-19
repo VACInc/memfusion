@@ -48,6 +48,26 @@ test("memory_search uses session authority and memory_get reads the hit", async 
   assert.deepEqual(got, { status: "ok", store: "memory-core", text: "full text" });
 });
 
+test("memory_store forwards resolveUserMessageExcerpt into session authority for excerpt-verified backends", async () => {
+  const seen: MemoryProviderOpenParams[] = [];
+  const resolveUserMessageExcerpt = (excerpt: string) => (excerpt === "exact quote" ? "exact quote" : undefined);
+  const tools = createMemoryTools(
+    {
+      agentId: "tars",
+      sessionKey: "agent:tars:main",
+      sessionId: "s2",
+      resolveUserMessageExcerpt,
+    },
+    fusedOpener(seen),
+  )!;
+  await tools[2]!.execute("3", { text: "VAC likes espresso", excerpt: "exact quote", kind: "preference" });
+  assert.equal(seen[0]?.context.authority.kind, "session");
+  if (seen[0]?.context.authority.kind === "session") {
+    assert.equal(seen[0].context.authority.resolveUserMessageExcerpt, resolveUserMessageExcerpt);
+    assert.equal(seen[0].context.authority.resolveUserMessageExcerpt?.("exact quote"), "exact quote");
+  }
+});
+
 test("caller context goes stale once the tool call finishes", async () => {
   const seen: MemoryProviderOpenParams[] = [];
   const tools = createMemoryTools({ agentId: "main", sessionKey: "agent:main:chat" }, fusedOpener(seen))!;

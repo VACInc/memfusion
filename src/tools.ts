@@ -26,6 +26,7 @@ export type ToolContext = {
   memoryAudience?: unknown;
   assertInvocationCurrent?: () => void;
   assertMemoryAudienceCurrent?: () => void;
+  resolveUserMessageExcerpt?: (excerpt: string) => string | undefined;
 };
 
 export type OpenProvider = (params: MemoryProviderOpenParams) => Promise<ActiveMemoryProviderResult>;
@@ -84,6 +85,9 @@ function callerContext(ctx: ToolContext, signal: AbortSignal | undefined, done: 
       ...(ctx.sessionId ? { sessionId: ctx.sessionId } : {}),
       ...(ctx.conversationRecall ? { conversationRecall: ctx.conversationRecall } : {}),
       ...(ctx.memoryAudience ? { audience: ctx.memoryAudience } : {}),
+      ...(typeof ctx.resolveUserMessageExcerpt === "function"
+        ? { resolveUserMessageExcerpt: ctx.resolveUserMessageExcerpt }
+        : {}),
     },
     ...(signal ? { signal } : {}),
     assertCurrent() {

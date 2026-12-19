@@ -142,6 +142,7 @@ export type MemoryCallerAuthority =
       conversationRecall?: unknown;
       sessionId?: string;
       audience?: unknown;
+      resolveUserMessageExcerpt?: (excerpt: string) => string | undefined;
     }
   | { kind: "host"; operation: string };
 
