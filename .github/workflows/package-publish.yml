@@ -84,7 +84,7 @@ jobs:
       - name: Publish through ClawHub trusted publishing
         run: |
           npx -y clawhub@0.28.3 package publish "$(ls "$PWD"/package/*.tgz)" --family code-plugin \
-            --source-repo "$GITHUB_REPOSITORY" --source-commit "$GITHUB_SHA" --source-ref "$GITHUB_REF_NAME"
+            --source-repo "$GITHUB_REPOSITORY" --source-commit "$GITHUB_SHA" --source-ref "$GITHUB_REF"
 
   confirm:
     needs: publish
