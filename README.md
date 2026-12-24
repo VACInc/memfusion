@@ -126,18 +126,8 @@ The fixture hosts file should map `localhost` to loopback. Use a built OpenClaw 
 
 1. Bump `version` in `package.json` and `openclaw.plugin.json` (a test keeps them equal) and merge to `main`.
 2. Tag it: `git tag v<version> && git push origin v<version>`.
-3. Build, then publish the folder from a clean checkout of the tag:
 
-   ```bash
-   git checkout v<version>
-   pnpm install --frozen-lockfile && pnpm build
-   clawhub package publish . --family code-plugin \
-     --source-repo VACInc/memfusion \
-     --source-commit "$(git rev-parse HEAD)" \
-     --source-ref v<version> --wait
-   ```
-
-   Publishing straight from the GitHub tag (`VACInc/memfusion@v<version>`) fails, because `dist/` is not committed.
+The tag starts `.github/workflows/package-publish.yml`, which tests, builds and publishes to ClawHub through trusted publishing (no stored token). It refuses anything that is not a `v*` tag matching the `package.json` version.
 
 ## License
 

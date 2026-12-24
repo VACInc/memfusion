@@ -1,6 +1,6 @@
 {
   "name": "@vacinc/memfusion",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "OpenClaw memory fusion: one memory slot owner that searches every enabled memory plugin at once and merges results by rank.",
   "type": "module",
   "main": "./dist/index.js",

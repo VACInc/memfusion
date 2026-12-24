@@ -1,0 +1,80 @@
+name: Package Publish
+
+# Push a v* tag and it publishes itself. ClawHub accepts GitHub's own identity
+# (trusted publishing, no stored token) only from workflow_dispatch runs, so the
+# tag push starts a second run of this workflow on the same tag, and that run
+# tests and publishes. Every job refuses a ref that is not a v* tag.
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions: {}
+
+concurrency:
+  group: package-publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  start:
+    if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Start the publishing run for this tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run package-publish.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
+
+  verify:
+    if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Tag matches package.json version
+        run: |
+          expected="v$(node -p "require('./package.json').version")"
+          if [ "$GITHUB_REF_NAME" != "$expected" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $expected"
+            exit 1
+          fi
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm check
+      - name: Pack the built plugin
+        run: |
+          pnpm build
+          mkdir -p "$RUNNER_TEMP/package"
+          pnpm pack --pack-destination "$RUNNER_TEMP/package"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: ${{ runner.temp }}/package/*.tgz
+          if-no-files-found: error
+
+  publish:
+    needs: verify
+    if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'workflow_dispatch'
+    # The reusable publisher reads workflow metadata and source, then mints OIDC.
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    uses: openclaw/clawhub/.github/workflows/package-publish.yml@833bc0d9e57dbde6d176a307f9048161b622c75d # v0.28.3
+    with:
+      dry_run: false
+      family: code-plugin
+      package_artifact_name: package
